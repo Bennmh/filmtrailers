@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <title>The Script Room</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Courier+Prime&display=swap');
+        
+        body {
+            font-family: 'Courier Prime', monospace;
+            background-color: #f7f5f0; /* Off-white screenplay stock */
+            color: #000000;
+        }
+
+        .text-muted {
+            color: #908e88;
+        }
+
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f7f5f0;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #000000;
+        }
+    </style>
+</head>
+<body class="p-6 md:p-12 selection:bg-black selection:text-[#f7f5f0]">
+
+    <div class="max-w-7xl mx-auto">
+        <header class="mb-12">
+            <h1 class="text-2xl tracking-tight uppercase">The Script Room</h1>
+            <p class="text-xs text-muted uppercase mt-1">Trailer Aggregation & Visual Archive</p>
+        </header>
+
+        <nav class="flex flex-col gap-4 mb-8 text-sm uppercase border-b border-neutral-300 pb-6">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                <div class="flex gap-6">
+                    <button onclick="switchTab('upcoming')" id="tab-upcoming" class="pb-1 border-b border-black text-black">
+                        1. Upcoming Releases
+                    </button>
+                    <button onclick="switchTab('classics')" id="tab-classics" class="pb-1 border-b border-transparent text-muted hover:text-black transition-colors">
+                        2. All-Time Classics
+                    </button>
+                </div>
+
+                <div class="flex gap-4 text-xs">
+                    <span class="text-muted">Curation:</span>
+                    <button onclick="toggleCuration('all')" id="cure-all" class="text-black">[All Cinema]</button>
+                    <button onclick="toggleCuration('indie')" id="cure-indie" class="text-muted hover:text-black transition-colors">Indie & Festival Circuit</button>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted pt-2">
+                <span>Filter:</span>
+                <button onclick="filterCategory('ALL')" id="cat-ALL" class="text-black">[All Genres]</button>
+                <button onclick="filterCategory('18')" id="cat-18" class="hover:text-black transition-colors">Drama</button>
+                <button onclick="filterCategory('10749')" id="cat-10749" class="hover:text-black transition-colors">Romance</button>
+                <button onclick="filterCategory('53')" id="cat-53" class="hover:text-black transition-colors">Thriller</button>
+                <button onclick="filterCategory('878')" id="cat-878" class="hover:text-black transition-colors">Sci-Fi</button>
+            </div>
+        </nav>
+
+        <main id="movie-grid" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-8 gap-y-12 pt-4">
+            <p class="col-span-full text-xs text-muted uppercase animate-pulse">[ Querying deep archive feeds... ]</p>
+        </main>
+    </div>
+
+    <div id="video-modal" class="fixed inset-0 bg-black/95 hidden items-center justify-center z-50 p-4">
+        <div class="w-full max-w-4xl flex flex-col gap-4">
+            <div class="flex justify-between text-xs text-[#f7f5f0] uppercase tracking-wider font-mono">
+                <span id="modal-title-display">Film Title</span>
+                <button onclick="closeModal()" class="hover:underline">[ Close Window ✕ ]</button>
+            </div>
+            
+            <div class="w-full aspect-video bg-neutral-900 border border-neutral-800 relative">
+                <div id="player-mount" class="w-full h-full"></div>
+            </div>
+
+            <div class="text-center">
+                <a id="external-link" href="#" target="_blank" class="text-[11px] text-neutral-400 hover:text-[#f7f5f0] uppercase tracking-wide underline decoration-dotted">
+                    -> Local Sandbox Override: Open Source Stream in New Tab ↗
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* ===================================================================
+           LIVE API KEY AGGREGATION
+           =================================================================== */
+        const TMDB_API_KEY = "2f189f58fccf2b60ba0be31f7ae2963e";
+        const YOUTUBE_API_KEY = "AIzaSyCmytBb4D39QXhR7Hatd5CeJedXs3wbm8A";
+
+        let activeTab = 'upcoming'; 
+        let activeCategory = 'ALL';  
+        let activeCuration = 'all'; // 'all' vs 'indie'
+        let runtimeCache = [];
+
+        document.addEventListener('DOMContentLoaded', fetchDeepManifest);
+
+        // Loops queries sequentially across pages to build real visual volume (60 films total)
+        async function fetchDeepManifest() {
+            const grid = document.getElementById('movie-grid');
+            grid.innerHTML = `<p class="col-span-full text-xs text-muted uppercase animate-pulse">[ Compiling index pages... ]</p>`;
+            
+            const endpoint = activeTab === 'upcoming' ? 'upcoming' : 'top_rated';
+            let compiledResults = [];
+
+            try {
+                // Multi-page fetch engine to ensure deep scrolling capability
+                for (let page = 1; page <= 3; page++) {
+                    const url = `https://api.themoviedb.org/3/movie/${endpoint}?api_key=${TMDB_API_KEY}&language=en-US&page=${page}`;
+                    const response = await fetch(url);
+                    const data = await response.json();
+                    if (data.results) {
+                        compiledResults = compiledResults.concat(data.results);
+                    }
+                }
+                
+                if (compiledResults.length > 0) {
+                    runtimeCache = compiledResults;
+                    renderGrid();
+                } else {
+                    grid.innerHTML = `<p class="col-span-full text-xs text-muted uppercase">[ Handshake failed: Check authorization credentials ]</p>`;
+                }
+            } catch (error) {
+                grid.innerHTML = `<p class="col-span-full text-xs text-muted uppercase">[ Network connection interrupted locally ]</p>`;
+                console.error(error);
+            }
+        }
+
+        function switchTab(tabName) {
+            if (activeTab === tabName) return;
+            activeTab = tabName;
+            document.getElementById('tab-upcoming').className = tabName === 'upcoming' ? "pb-1 border-b border-black text-black" : "pb-1 border-b border-transparent text-muted hover:text-black transition-colors";
+            document.getElementById('tab-classics').className = tabName === 'classics' ? "pb-1 border-b border-black text-black" : "pb-1 border-b border-transparent text-muted hover:text-black transition-colors";
+            fetchDeepManifest();
+        }
+
+        function toggleCuration(mode) {
+            activeCuration = mode;
+            document.getElementById('cure-all').className = mode === 'all' ? "text-black" : "text-muted hover:text-black transition-colors";
+            document.getElementById('cure-indie').className = mode === 'indie' ? "text-black" : "text-muted hover:text-black transition-colors";
+            renderGrid();
+        }
+
+        function filterCategory(genreId) {
+            activeCategory = genreId;
+            const genres = ['ALL', '18', '10749', '53', '878'];
+            genres.forEach(g => {
+                const btn = document.getElementById(`cat-${g}`);
+                if (!btn) return;
+                if (g === genreId) {
+                    btn.className = "text-black";
+                } else {
+                    btn.className = "hover:text-black transition-colors";
+                }
+            });
+            renderGrid();
+        }
+
+        function renderGrid() {
+            const grid = document.getElementById('movie-grid');
+            grid.innerHTML = '';
+
+            let filtered = [...runtimeCache];
+
+            // 1. Apply Curation Layer: Filters out standard high-budget studio blockbusters (Animation/Family) if 'indie' is chosen
+            if (activeCuration === 'indie') {
+                // Genre ID 16 = Animation, 10751 = Family. Also focuses heavily on core arthouse story genres.
+                filtered = filtered.filter(movie => 
+                    !movie.genre_ids.includes(16) && 
+                    !movie.genre_ids.includes(10751) &&
+                    (movie.genre_ids.includes(18) || movie.genre_ids.includes(53) || movie.genre_ids.includes(9648) || movie.vote_count < 1500)
+                );
+            }
+
+            // 2. Apply Genre Filter Layer
+            if (activeCategory !== 'ALL') {
+                filtered = filtered.filter(movie => movie.genre_ids.includes(parseInt(activeCategory)));
+            }
+
+            if (filtered.length === 0) {
+                grid.innerHTML = `<p class="col-span-full text-xs text-muted uppercase">[ No active index records match selected structural parameters ]</p>`;
+                return;
+            }
+
+            filtered.forEach(film => {
+                const card = document.createElement('div');
+                card.className = "cursor-pointer group flex flex-col justify-between";
+                card.onclick = () => getTrailerAndOpen(film.id, film.title);
+
+                const posterUrl = film.poster_path ? `https://image.tmdb.org/t/p/w500${film.poster_path}` : '';
+                const releaseYear = film.release_date ? film.release_date.split('-')[0] : 'N/A';
+
+                card.innerHTML = `
+                    <div class="w-full aspect-[2/3] bg-neutral-200 overflow-hidden mb-3 relative border border-neutral-300">
+                        <div class="absolute inset-0 p-3 flex flex-col justify-between text-[11px] uppercase tracking-tight text-neutral-500 bg-neutral-100 select-none">
+                            <span>Film Title Spec:</span>
+                            <span class="text-neutral-900 font-bold">${film.title}</span>
+                            <span>[Offline Card]</span>
+                        </div>
+                        ${posterUrl ? `<img src="${posterUrl}" alt="${film.title}" class="w-full h-full object-cover relative z-10 opacity-90 group-hover:opacity-100 transition-opacity">` : ''}
+                    </div>
+                    <div class="text-xs uppercase tracking-tight leading-tight">
+                        <h3 class="text-black font-normal truncate">${film.title}</h3>
+                        <p class="text-muted mt-0.5">Released: ${releaseYear} // Rating: ${film.vote_average}</p>
+                    </div>
+                `;
+                grid.appendChild(card);
+            });
+        }
+
+        async function getTrailerAndOpen(movieId, title) {
+            let ytKey = "";
+            
+            try {
+                const tmdbVideoUrl = `https://api.themoviedb.org/3/movie/${movieId}/videos?api_key=${TMDB_API_KEY}`;
+                const res = await fetch(tmdbVideoUrl);
+                const videoData = await res.json();
+                const trailer = videoData.results?.find(v => v.site === 'YouTube' && (v.type === 'Trailer' || v.type === 'Teaser'));
+                if (trailer) ytKey = trailer.key;
+            } catch (e) {
+                console.error("Primary asset check missed, testing automated fallback parameters.", e);
+            }
+
+            if (!ytKey && YOUTUBE_API_KEY) {
+                try {
+                    const ytSearchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=1&q=${encodeURIComponent(title + " official trailer")}&key=${YOUTUBE_API_KEY}`;
+                    const res = await fetch(ytSearchUrl);
+                    const ytData = await res.json();
+                    if (ytData.items?.length > 0) ytKey = ytData.items[0].id.videoId;
+                } catch (e) {
+                    console.error("Automated backup fallback engine error.", e);
+                }
+            }
+
+            if (ytKey) {
+                openModal(title, ytKey);
+            } else {
+                alert(`Asset stream could not be indexed automatically for: ${title}`);
+            }
+        }
+
+        function openModal(title, youtubeId) {
+            document.getElementById('modal-title-display').innerText = `${title.toUpperCase()} // TRAILER SPEC`;
+            document.getElementById('external-link').href = `https://www.youtube.com/watch?v=${youtubeId}`;
+            
+            const mountPoint = document.getElementById('player-mount');
+            mountPoint.innerHTML = `
+                <iframe 
+                    src="https://www.youtube-nocookie.com/embed/${youtubeId}?rel=0&modestbranding=1&autoplay=1" 
+                    class="w-full h-full absolute inset-0"
+                    allow="autoplay; encrypted-media; picture-in-picture"
+                    allowfullscreen
+                    referrerpolicy="strict-origin-when-cross-origin">
+                </iframe>
+            `;
+
+            document.getElementById('video-modal').style.display = 'flex';
+        }
+
+        function closeModal() {
+            document.getElementById('video-modal').style.display = 'none';
+            document.getElementById('player-mount').innerHTML = '';
+        }
+    </script>
+</body>
+</html>
